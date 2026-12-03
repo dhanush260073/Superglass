@@ -1,0 +1,869 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#0b1120">
+  <title>IntelliDrive | 3D Sunglasses + Camera + IMU + EAR/AVCM</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      overflow: hidden;
+      background: #0b1120;
+      font-family: Arial, sans-serif;
+      color: #f8fafc;
+    }
+
+    #top-hud {
+      position: fixed;
+      top: 10px;
+      left: 10px;
+      right: 10px;
+      z-index: 20;
+      background: rgba(11, 17, 32, 0.9);
+      border: 1px solid #263d58;
+      border-radius: 12px;
+      padding: 10px 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .brand-title {
+      font-size: 14px;
+      font-weight: bold;
+      color: #43c8ff;
+      letter-spacing: 1px;
+    }
+
+    #vals {
+      font-size: 12px;
+      line-height: 1.4;
+      color: #cbd5e1;
+    }
+
+    .btns {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    button {
+      background: #087fca;
+      color: #ffffff;
+      border: none;
+      padding: 8px 10px;
+      border-radius: 8px;
+      font-weight: bold;
+      font-size: 12px;
+    }
+
+    button.imu-btn {
+      background: #38bdf8;
+      color: #0f172a;
+    }
+
+    button.secondary {
+      background: #334155;
+      color: #f8fafc;
+    }
+
+    button.stop {
+      background: #a93446;
+      color: #ffffff;
+    }
+
+    button:disabled {
+      opacity: 0.45;
+    }
+
+    #telemetry-card {
+      position: fixed;
+      top: 96px;
+      left: 10px;
+      z-index: 15;
+      width: 228px;
+      max-width: calc(100vw - 20px);
+      background: rgba(17, 31, 50, 0.88);
+      border: 1px solid #263d58;
+      border-radius: 12px;
+      padding: 10px 12px;
+      font-size: 12px;
+    }
+
+    #telemetry-card h4 {
+      margin: 0 0 6px 0;
+      color: #43c8ff;
+      font-size: 12px;
+      letter-spacing: 0.5px;
+    }
+
+    .row {
+      display: flex;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 4px 0;
+      border-bottom: 1px solid rgba(38, 61, 88, 0.7);
+    }
+
+    .row:last-of-type {
+      border-bottom: none;
+    }
+
+    .val {
+      font-weight: bold;
+      color: #48d4ff;
+      text-align: right;
+    }
+
+    .good { color: #45df9b; }
+    .warn { color: #ffca60; }
+    .bad { color: #ff7080; }
+
+    #message {
+      margin-top: 6px;
+      font-size: 11px;
+      color: #ffca60;
+      line-height: 1.35;
+    }
+
+    #legend {
+      position: fixed;
+      bottom: 10px;
+      left: 10px;
+      z-index: 15;
+      background: rgba(15, 23, 42, 0.85);
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px solid #1e293b;
+      font-size: 11px;
+      line-height: 1.45;
+    }
+
+    #cam-monitor-box {
+      position: fixed;
+      bottom: 10px;
+      right: 10px;
+      z-index: 16;
+      width: 176px;
+      height: 132px;
+      border-radius: 10px;
+      border: 2px solid #38bdf8;
+      background: rgba(15, 23, 42, 0.75);
+      overflow: hidden;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+    }
+
+    #cam-monitor-box.alert-border {
+      border-color: #ff7080;
+      box-shadow: 0 0 16px rgba(255, 112, 128, 0.65);
+    }
+
+    #pip-label {
+      position: fixed;
+      bottom: 122px;
+      right: 16px;
+      z-index: 17;
+      font-size: 10px;
+      font-weight: bold;
+      color: #bae6fd;
+      background: rgba(15, 23, 42, 0.9);
+      padding: 2px 6px;
+      border-radius: 5px;
+      pointer-events: none;
+    }
+
+    #video, #overlay-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1);
+    }
+
+    #video {
+      opacity: 0;
+      transition: opacity 0.2s ease;
+    }
+
+    #video.active {
+      opacity: 0.72;
+    }
+  </style>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+  <div id="top-hud">
+    <div>
+      <div class="brand-title">INTELLIDRIVE 3D SIM</div>
+      <div id="vals">IMU: Waiting... | α: 0° | β: 0° | γ: 0°</div>
+    </div>
+    <div class="btns">
+      <button id="btn-gyro" class="imu-btn" onclick="startGyro()">Enable Motion</button>
+      <button class="secondary" onclick="zeroAngles()">Zero</button>
+      <button class="secondary" onclick="toggleFov()">FOV Cone</button>
+      <button class="secondary" onclick="togglePip()">PiP View</button>
+    </div>
+  </div>
+
+  <div id="telemetry-card">
+    <h4>EYE & AVCM MONITOR</h4>
+    <div class="row"><span>Face</span><span id="face" class="val">WAITING</span></div>
+    <div class="row"><span>L / R EAR</span><span id="ear-pair" class="val">-- / --</span></div>
+    <div class="row"><span>Threshold</span><span id="threshold" class="val">Not cal.</span></div>
+    <div class="row"><span>AVCM Score</span><span id="quality" class="val">--</span></div>
+    <div class="row"><span>Eyes</span><span id="eyes" class="val">WAITING</span></div>
+    <div class="row"><span>Closure</span><span id="duration" class="val">0.0 s</span></div>
+    <div class="row"><span>Buzzer</span><span id="buzzer" class="val">OFF</span></div>
+    <div class="row"><span>State</span><span id="system" class="val">STANDBY</span></div>
+
+    <button id="start">START CAM</button>
+    <button id="calibrate" class="secondary" disabled>CALIBRATE OPEN</button>
+    <button id="stop" class="stop" disabled>STOP CAM</button>
+    <div id="message">Ready. Start camera for EAR & AVCM.</div>
+  </div>
+
+  <div id="legend">
+    <b>Blue Box + Lens:</b> ESP32 Camera Module<br>
+    <b>Green Chip + RGB:</b> IMU Sensor (X/Y/Z)
+  </div>
+
+  <div id="pip-label">ESP32 CAM VIEW</div>
+  <div id="cam-monitor-box">
+    <video id="video" autoplay muted playsinline></video>
+    <canvas id="overlay-canvas"></canvas>
+  </div>
+
+  <script>
+    // ================= THREE.JS 3D SUNGLASSES + CAMERA + IMU =================
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera.position.set(1.6, 1.5, 5.6);
+    camera.lookAt(0, 0, -0.4);
+
+    const camViewCamera = new THREE.PerspectiveCamera(65, 176 / 132, 0.05, 100);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setScissorTest(true);
+    document.body.appendChild(renderer.domElement);
+
+    scene.add(new THREE.AmbientLight(0xffffff, 0.75));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 0.95);
+    keyLight.position.set(4, 6, 5);
+    scene.add(keyLight);
+    scene.add(new THREE.GridHelper(9, 9, 0x334155, 0x1e293b));
+
+    const beacon1 = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.32, 0),
+      new THREE.MeshStandardMaterial({ color: 0xf59e0b })
+    );
+    beacon1.position.set(0.8, 0.35, -4.5);
+    scene.add(beacon1);
+
+    const beacon2 = new THREE.Mesh(
+      new THREE.BoxGeometry(0.55, 0.55, 0.55),
+      new THREE.MeshStandardMaterial({ color: 0xec4899 })
+    );
+    beacon2.position.set(-1.1, -0.1, -5.2);
+    scene.add(beacon2);
+
+    const glasses = new THREE.Group();
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.25, metalness: 0.55 });
+    const sunLensMat = new THREE.MeshStandardMaterial({
+      color: 0x0f172a,
+      emissive: 0x082f49,
+      emissiveIntensity: 0.25,
+      transparent: true,
+      opacity: 0.78,
+      roughness: 0.08,
+      metalness: 0.4
+    });
+
+    [-0.98, 0.98].forEach(x => {
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.075, 16, 36), frameMat);
+      rim.position.x = x;
+      glasses.add(rim);
+
+      const lens = new THREE.Mesh(new THREE.CircleGeometry(0.68, 32), sunLensMat);
+      lens.position.x = x;
+      glasses.add(lens);
+    });
+
+    const browBar = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.08, 0.08), frameMat);
+    browBar.position.set(0, 0.68, 0);
+    glasses.add(browBar);
+
+    const bridge = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.56, 12), frameMat);
+    bridge.rotation.z = Math.PI / 2;
+    bridge.position.set(0, 0.12, 0);
+    glasses.add(bridge);
+
+    [-1.7, 1.7].forEach(x => {
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.11, 2.5), frameMat);
+      arm.position.set(x, 0.1, -1.25);
+      glasses.add(arm);
+    });
+
+    // ESP32 Camera Module mounted on right front corner (-Z forward)
+    const camGroup = new THREE.Group();
+    camGroup.position.set(1.62, 0.46, 0.05);
+
+    const camBody = new THREE.Mesh(
+      new THREE.BoxGeometry(0.36, 0.34, 0.22),
+      new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.4, metalness: 0.3 })
+    );
+    camGroup.add(camBody);
+
+    const lensBarrel = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.11, 0.12, 0.18, 20),
+      new THREE.MeshStandardMaterial({ color: 0x090d16, roughness: 0.2, metalness: 0.7 })
+    );
+    lensBarrel.rotation.x = Math.PI / 2;
+    lensBarrel.position.set(0, 0, -0.18);
+    camGroup.add(lensBarrel);
+
+    const lensGlass = new THREE.Mesh(
+      new THREE.CircleGeometry(0.09, 20),
+      new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.05, metalness: 0.8 })
+    );
+    lensGlass.rotation.y = Math.PI;
+    lensGlass.position.set(0, 0, -0.275);
+    camGroup.add(lensGlass);
+
+    const camOpticalOrigin = new THREE.Object3D();
+    camOpticalOrigin.position.set(0, 0, -0.32);
+    camGroup.add(camOpticalOrigin);
+
+    const camLookTarget = new THREE.Object3D();
+    camLookTarget.position.set(0, 0, -3.5);
+    camGroup.add(camLookTarget);
+
+    const fovCone = new THREE.Mesh(
+      new THREE.ConeGeometry(1.1, 2.6, 24, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.14, side: THREE.DoubleSide })
+    );
+    fovCone.rotation.x = -Math.PI / 2;
+    fovCone.position.set(0, 0, -1.58);
+    camGroup.add(fovCone);
+
+    glasses.add(camGroup);
+
+    // IMU Sensor module mounted along right temple arm with local X/Y/Z axes
+    const imuGroup = new THREE.Group();
+    imuGroup.position.set(1.74, 0.14, -0.75);
+
+    const imuChip = new THREE.Mesh(
+      new THREE.BoxGeometry(0.14, 0.12, 0.32),
+      new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.35, metalness: 0.4 })
+    );
+    imuGroup.add(imuChip);
+
+    const imuAxes = new THREE.AxesHelper(0.65);
+    imuGroup.add(imuAxes);
+
+    glasses.add(imuGroup);
+    scene.add(glasses);
+
+    let baseAlpha = null, baseBeta = null, baseGamma = null;
+    let curAlpha = 0, curBeta = 0, curGamma = 0;
+    let showPip = true;
+    let camRunning = false;
+
+    const valsEl = document.getElementById("vals");
+    const pipBox = document.getElementById("cam-monitor-box");
+    const pipLabel = document.getElementById("pip-label");
+
+    function handleOrientation(e) {
+      if (e.beta === null && e.gamma === null) return;
+      curAlpha = e.alpha || 0;
+      curBeta = e.beta || 0;
+      curGamma = e.gamma || 0;
+
+      if (baseBeta === null) {
+        baseAlpha = curAlpha;
+        baseBeta = curBeta;
+        baseGamma = curGamma;
+      }
+
+      const relBeta = curBeta - baseBeta;
+      const relGamma = curGamma - baseGamma;
+      const relAlpha = curAlpha - baseAlpha;
+
+      glasses.rotation.order = "YXZ";
+      glasses.rotation.x = THREE.MathUtils.degToRad(relBeta);
+      glasses.rotation.y = THREE.MathUtils.degToRad(relAlpha * 0.5);
+      glasses.rotation.z = THREE.MathUtils.degToRad(-relGamma);
+
+      valsEl.innerHTML = `IMU: Active | α: ${relAlpha.toFixed(0)}° | β: ${relBeta.toFixed(0)}° | γ: ${relGamma.toFixed(0)}°`;
+    }
+
+    async function startGyro() {
+      if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
+        const res = await DeviceOrientationEvent.requestPermission();
+        if (res !== "granted") {
+          valsEl.textContent = "IMU: Permission denied";
+          return;
+        }
+      }
+      window.addEventListener("deviceorientation", handleOrientation, true);
+      valsEl.textContent = "IMU: Listening... tilt phone";
+    }
+
+    function zeroAngles() {
+      baseAlpha = curAlpha;
+      baseBeta = curBeta;
+      baseGamma = curGamma;
+    }
+
+    function toggleFov() {
+      fovCone.visible = !fovCone.visible;
+    }
+
+    function togglePip() {
+      showPip = !showPip;
+      pipBox.style.display = showPip ? "block" : "none";
+      pipLabel.style.display = showPip ? "block" : "none";
+    }
+
+    if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission !== "function") {
+      window.addEventListener("deviceorientation", handleOrientation, true);
+    }
+
+    window.addEventListener("resize", () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    function syncPipCamera() {
+      glasses.updateMatrixWorld(true);
+      const originPos = new THREE.Vector3();
+      const targetPos = new THREE.Vector3();
+      camOpticalOrigin.getWorldPosition(originPos);
+      camLookTarget.getWorldPosition(targetPos);
+      camViewCamera.position.copy(originPos);
+      camViewCamera.lookAt(targetPos);
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+
+      renderer.setViewport(0, 0, w, h);
+      renderer.setScissor(0, 0, w, h);
+      renderer.render(scene, camera);
+
+      // When live camera is active, the PiP box shows the mounted camera feed + eye landmarks
+      if (showPip && !camRunning) {
+        syncPipCamera();
+        const pipW = 176;
+        const pipH = 132;
+        const margin = 10;
+        renderer.setViewport(w - pipW - margin, margin, pipW, pipH);
+        renderer.setScissor(w - pipW - margin, margin, pipW, pipH);
+        renderer.render(scene, camViewCamera);
+      }
+    }
+    animate();
+  </script>
+
+  <script type="module">
+    // ================= MEDIAPIPE FACE + EAR + AVCM EYE CLOSURE =================
+    import {
+      FaceLandmarker,
+      FilesetResolver
+    } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+
+    const $ = id => document.getElementById(id);
+    const video = $("video");
+    const canvas = $("overlay-canvas");
+    const ctx = canvas.getContext("2d");
+    const pipBox = $("cam-monitor-box");
+
+    const LEFT = [33, 160, 158, 133, 153, 144];
+    const RIGHT = [362, 385, 387, 263, 373, 380];
+
+    let landmarker = null;
+    let stream = null;
+    let running = false;
+    let busy = false;
+    let lastFrame = 0;
+    let lastVideoTime = -1;
+
+    let leftSmooth = null;
+    let rightSmooth = null;
+
+    let baseline = null;
+    let closeThreshold = null;
+    let openThreshold = null;
+
+    let calibrationSamples = [];
+    let calibrating = false;
+    let calibrationStart = 0;
+
+    let closedSince = null;
+    let alertActive = false;
+    let eyeState = "UNKNOWN";
+
+    const SMOOTHING = 0.30;
+    const TARGET_FPS = 15;
+    const ALERT_PREVIEW_SECONDS = 2.0;
+
+    function status(id, value, type = "") {
+      $(id).textContent = value;
+      $(id).className = "val " + type;
+    }
+
+    function setAlertBorder(active) {
+      pipBox.classList.toggle("alert-border", Boolean(active));
+    }
+
+    function distance(a, b) {
+      return Math.hypot(a.x - b.x, a.y - b.y);
+    }
+
+    function ear(points, ids) {
+      const p = ids.map(i => points[i]);
+      const width = distance(p[0], p[3]);
+      if (!Number.isFinite(width) || width < 0.0001) return null;
+      return (distance(p[1], p[5]) + distance(p[2], p[4])) / (2 * width);
+    }
+
+    function median(values) {
+      const sorted = [...values].sort((a, b) => a - b);
+      const middle = Math.floor(sorted.length / 2);
+      return sorted.length % 2
+        ? sorted[middle]
+        : (sorted[middle - 1] + sorted[middle]) / 2;
+    }
+
+    function smooth(oldValue, newValue) {
+      if (oldValue === null) return newValue;
+      return oldValue * (1 - SMOOTHING) + newValue * SMOOTHING;
+    }
+
+    function assessAVCM(points) {
+      const faceWidth = distance(points[234], points[454]);
+      const leftWidth = distance(points[33], points[133]);
+      const rightWidth = distance(points[362], points[263]);
+      const ids = [...LEFT, ...RIGHT];
+
+      const coordinatesValid = ids.every(i => {
+        const p = points[i];
+        return Number.isFinite(p.x) &&
+          Number.isFinite(p.y) &&
+          p.x >= 0 && p.x <= 1 &&
+          p.y >= 0 && p.y <= 1;
+      });
+
+      const faceValid = faceWidth > 0.08;
+      const eyeWidthsValid = leftWidth > 0.008 && rightWidth > 0.008;
+      const symmetryValid = Math.min(leftWidth, rightWidth) / Math.max(leftWidth, rightWidth) > 0.35;
+      const separationValid = distance(points[33], points[362]) > 0.02;
+
+      const checks = [
+        coordinatesValid,
+        faceValid,
+        eyeWidthsValid,
+        symmetryValid,
+        separationValid
+      ];
+
+      const score = checks.filter(Boolean).length * 20;
+      return { valid: score >= 80, score };
+    }
+
+    async function loadModel() {
+      if (landmarker) return;
+      $("message").textContent = "Loading MediaPipe model...";
+      const vision = await FilesetResolver.forVisionTasks(
+        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+      );
+      landmarker = await FaceLandmarker.createFromOptions(vision, {
+        baseOptions: {
+          modelAssetPath:
+            "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
+          delegate: "CPU"
+        },
+        runningMode: "VIDEO",
+        numFaces: 1
+      });
+    }
+
+    async function start() {
+      try {
+        $("start").disabled = true;
+        await loadModel();
+
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: {
+            facingMode: "user",
+            width: { ideal: 480 },
+            height: { ideal: 360 },
+            frameRate: { ideal: 15, max: 20 }
+          }
+        });
+
+        video.srcObject = stream;
+        await video.play();
+        video.classList.add("active");
+
+        canvas.width = video.videoWidth || 480;
+        canvas.height = video.videoHeight || 360;
+
+        running = true;
+        window.camRunning = true;
+        lastFrame = 0;
+        lastVideoTime = -1;
+
+        $("calibrate").disabled = false;
+        $("stop").disabled = false;
+        $("message").textContent = "Camera active. Calibrate with eyes open.";
+        status("system", "AWAITING CALIBRATION", "warn");
+
+        requestAnimationFrame(loop);
+      } catch (error) {
+        $("message").textContent = "Camera/model error: " + error.message;
+        $("start").disabled = false;
+        status("system", "ERROR", "bad");
+      }
+    }
+
+    function startCalibration() {
+      if (!running) return;
+      calibrationSamples = [];
+      calibrationStart = performance.now();
+      calibrating = true;
+
+      baseline = null;
+      closeThreshold = null;
+      openThreshold = null;
+      closedSince = null;
+      alertActive = false;
+      setAlertBorder(false);
+
+      status("threshold", "Calibrating...");
+      status("system", "CALIBRATING", "warn");
+      $("message").textContent = "Look at camera with eyes open for 3s.";
+    }
+
+    function finishCalibration() {
+      calibrating = false;
+      if (calibrationSamples.length < 15) {
+        $("message").textContent = "Calibration failed. Retry with clear eyes.";
+        status("system", "CALIBRATION FAILED", "bad");
+        return;
+      }
+
+      baseline = median(calibrationSamples);
+      closeThreshold = Math.max(0.12, Math.min(0.25, baseline * 0.70));
+      openThreshold = closeThreshold + 0.04;
+
+      status("threshold", closeThreshold.toFixed(3));
+      $("message").textContent = "Calibration complete.";
+      status("system", "MONITORING", "good");
+    }
+
+    function resetMeasurement() {
+      leftSmooth = null;
+      rightSmooth = null;
+      closedSince = null;
+      alertActive = false;
+      eyeState = "UNKNOWN";
+      setAlertBorder(false);
+
+      $("ear-pair").textContent = "-- / --";
+      status("eyes", "UNKNOWN", "warn");
+      status("duration", "--");
+      status("buzzer", "OFF");
+    }
+
+    function noFace() {
+      status("face", "NOT DETECTED", "warn");
+      status("quality", "UNAVAILABLE", "warn");
+      status("system", "CHECK CAMERA VIEW", "warn");
+      resetMeasurement();
+      if (calibrating) calibrationSamples = [];
+    }
+
+    function processResult(result, now) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      if (!result.faceLandmarks || !result.faceLandmarks.length) {
+        noFace();
+        return;
+      }
+
+      const points = result.faceLandmarks[0];
+      status("face", "DETECTED", "good");
+
+      const avcm = assessAVCM(points);
+      status("quality", avcm.score + "/100", avcm.valid ? "good" : "warn");
+
+      for (const id of [...LEFT, ...RIGHT]) {
+        const p = points[id];
+        ctx.beginPath();
+        ctx.arc(p.x * canvas.width, p.y * canvas.height, 4, 0, Math.PI * 2);
+        ctx.fillStyle = "#00e5ff";
+        ctx.fill();
+      }
+
+      if (!avcm.valid) {
+        resetMeasurement();
+        status("eyes", "UNCERTAIN", "warn");
+        status("system", "AVCM REJECTED", "warn");
+        return;
+      }
+
+      const l = ear(points, LEFT);
+      const r = ear(points, RIGHT);
+
+      if (l === null || r === null || !Number.isFinite(l) || !Number.isFinite(r)) {
+        resetMeasurement();
+        status("eyes", "MEASUREMENT ERROR", "warn");
+        return;
+      }
+
+      leftSmooth = smooth(leftSmooth, l);
+      rightSmooth = smooth(rightSmooth, r);
+      $("ear-pair").textContent = `${leftSmooth.toFixed(2)} / ${rightSmooth.toFixed(2)}`;
+
+      if (calibrating) {
+        const avg = (leftSmooth + rightSmooth) / 2;
+        if (avg > 0.12 && avg < 0.65) {
+          calibrationSamples.push(avg);
+        }
+        const elapsed = now - calibrationStart;
+        $("message").textContent = `Calibrating... ${Math.min(3, elapsed / 1000).toFixed(1)} / 3.0s`;
+        if (elapsed >= 3000) finishCalibration();
+        return;
+      }
+
+      if (closeThreshold === null) {
+        status("eyes", "CALIBRATE FIRST", "warn");
+        status("system", "AWAITING CALIBRATION", "warn");
+        return;
+      }
+
+      const bothLow = leftSmooth < closeThreshold && rightSmooth < closeThreshold;
+      const bothOpen = leftSmooth > openThreshold && rightSmooth > openThreshold;
+
+      if (bothLow) {
+        if (eyeState !== "CLOSED") {
+          eyeState = "CLOSED";
+          closedSince = now;
+        }
+      } else if (bothOpen) {
+        eyeState = "OPEN";
+        closedSince = null;
+        alertActive = false;
+        setAlertBorder(false);
+      } else {
+        eyeState = "UNCERTAIN";
+        closedSince = null;
+        alertActive = false;
+        setAlertBorder(false);
+      }
+
+      if (eyeState === "CLOSED" && closedSince !== null) {
+        const elapsed = (now - closedSince) / 1000;
+        status("eyes", "CLOSED (< THR)", "warn");
+        status("duration", elapsed.toFixed(2) + " s");
+
+        if (elapsed >= ALERT_PREVIEW_SECONDS) {
+          alertActive = true;
+          setAlertBorder(true);
+          status("buzzer", "ON - PREVIEW", "bad");
+          status("system", "PROLONGED CLOSURE", "bad");
+        } else {
+          setAlertBorder(false);
+          status("buzzer", "OFF");
+          status("system", "CLOSURE WATCH", "warn");
+        }
+      } else if (eyeState === "OPEN") {
+        status("eyes", "OPEN", "good");
+        status("duration", "0.0 s");
+        status("buzzer", "OFF", "good");
+        status("system", "MONITORING", "good");
+      } else {
+        status("eyes", "TRANSITION", "warn");
+        status("duration", "--");
+        status("buzzer", "OFF");
+        status("system", "CHECK EYES", "warn");
+      }
+    }
+
+    function loop(now) {
+      if (!running || busy) return;
+
+      if (now - lastFrame < 1000 / TARGET_FPS) {
+        requestAnimationFrame(loop);
+        return;
+      }
+
+      if (video.readyState >= 2 && video.currentTime !== lastVideoTime) {
+        busy = true;
+        lastFrame = now;
+        lastVideoTime = video.currentTime;
+
+        try {
+          const result = landmarker.detectForVideo(video, now);
+          processResult(result, now);
+        } catch (error) {
+          $("message").textContent = "Error: " + error.message;
+          status("system", "PROCESSING ERROR", "bad");
+          resetMeasurement();
+        } finally {
+          busy = false;
+        }
+      }
+
+      requestAnimationFrame(loop);
+    }
+
+    function stop() {
+      running = false;
+      window.camRunning = false;
+      calibrating = false;
+      closedSince = null;
+      alertActive = false;
+      setAlertBorder(false);
+
+      if (stream) {
+        stream.getTracks().forEach(track => track.stop());
+        stream = null;
+      }
+
+      video.srcObject = null;
+      video.classList.remove("active");
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      $("start").disabled = false;
+      $("stop").disabled = true;
+      $("calibrate").disabled = true;
+
+      status("face", "STOPPED");
+      status("quality", "--");
+      $("ear-pair").textContent = "-- / --";
+      status("eyes", "UNKNOWN");
+      status("duration", "--");
+      status("buzzer", "OFF");
+      status("system", "STOPPED");
+      $("message").textContent = "Camera stopped.";
+    }
+
+    $("start").addEventListener("click", start);
+    $("calibrate").addEventListener("click", startCalibration);
+    $("stop").addEventListener("click", stop);
+  </script>
+</body>
+</html>
